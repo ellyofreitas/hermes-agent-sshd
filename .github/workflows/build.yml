@@ -1,0 +1,44 @@
+name: Build sshd image
+
+# No path filters on purpose: this repo only exists to produce one image.
+# tf-openstack pins ghcr.io/ellyofreitas/hermes-agent-sshd to a numeric run number.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/hermes-agent-sshd:${{ github.run_number }}
+            ghcr.io/${{ github.repository_owner }}/hermes-agent-sshd:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test sshd and the Hermes CLI in the built image
+        run: |
+          IMAGE="ghcr.io/${{ github.repository_owner }}/hermes-agent-sshd:${{ github.run_number }}"
+          docker run --rm --entrypoint /usr/sbin/sshd "$IMAGE" -V
+          docker run --rm --entrypoint /opt/hermes/bin/hermes "$IMAGE" --version
