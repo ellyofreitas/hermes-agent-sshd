@@ -30,7 +30,8 @@ jobs:
             -v /tmp/cfg:/etc/hermes-sshd:ro \
             -v /tmp/keys:/etc/hermes-sshd-keys \
             local/sshd-test -c '
-              chown root:root /etc/hermes-sshd-keys/* &&
+              chown root:root /etc/hermes-sshd-keys /etc/hermes-sshd-keys/* &&
+              chmod 755 /etc/hermes-sshd-keys &&
               chmod 400 /etc/hermes-sshd-keys/ssh_host_ed25519_key &&
               chmod 444 /etc/hermes-sshd-keys/authorized_keys &&
               exec /usr/sbin/sshd -D -e -f /etc/hermes-sshd/sshd_config'
