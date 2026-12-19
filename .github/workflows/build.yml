@@ -36,9 +36,19 @@ jobs:
               chmod 444 /etc/hermes-sshd-keys/authorized_keys &&
               exec /usr/sbin/sshd -D -e -f /etc/hermes-sshd/sshd_config'
           sleep 3
-          docker logs sshd-test || true
+          echo "--- effective config (selected) ---"
+          docker exec sshd-test /usr/sbin/sshd -T -f /etc/hermes-sshd/sshd_config | grep -E '^(port|authorizedkeysfile|allowusers|strictmodes|pubkeyacceptedalgorithms|authenticationmethods|permitrootlogin|passwordauthentication|usepam|setenv)' || true
+          echo "--- key files ---"
+          docker exec sshd-test stat -c '%U %G %a %n' /etc/hermes-sshd-keys /etc/hermes-sshd-keys/* || true
+          echo "--- account state ---"
+          docker exec sshd-test sh -c 'passwd -S hermes 2>&1 || true; grep -E "^hermes:" /etc/shadow 2>/dev/null | cut -d: -f1,2 || true'
           SSH="ssh -i /tmp/keys/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
-          $SSH hermes@127.0.0.1 'id -un; echo HERMES_HOME=$HERMES_HOME; command -v hermes; hermes --version | head -1'
+          if ! $SSH hermes@127.0.0.1 'id -un; echo HERMES_HOME=$HERMES_HOME; command -v hermes; hermes --version | head -1'; then
+            echo "--- sshd log ---"; docker logs sshd-test || true
+            echo "--- client debug ---"
+            ssh -vvv -i /tmp/keys/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null hermes@127.0.0.1 true 2>&1 | grep -E 'Authentications that|Offering|Server accepts|denied|Permission|userauth' | tail -15 || true
+            exit 1
+          fi
           echo "--- root must be refused ---"
           if $SSH root@127.0.0.1 true 2>/dev/null; then echo "root login succeeded (BAD)"; exit 1; else echo "root refused (ok)"; fi
           echo "--- password auth must be unavailable ---"
