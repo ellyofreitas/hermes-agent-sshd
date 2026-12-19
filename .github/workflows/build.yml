@@ -8,7 +8,44 @@ on:
   workflow_dispatch:
 
 jobs:
+  validate-sshd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image for validation
+        run: docker build -t local/sshd-test .
+
+      - name: Start sshd with the production config and log in over SSH
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/keys /tmp/cfg
+          ssh-keygen -q -t ed25519 -N "" -f /tmp/keys/host_key
+          ssh-keygen -q -t ed25519 -N "" -f /tmp/keys/client_key
+          cp /tmp/keys/host_key /tmp/keys/ssh_host_ed25519_key
+          cp /tmp/keys/client_key.pub /tmp/keys/authorized_keys
+          cp sshd_config /tmp/cfg/sshd_config
+          docker run -d --name sshd-test --rm -p 2222:2222 \
+            --entrypoint /bin/bash \
+            -v /tmp/cfg:/etc/hermes-sshd:ro \
+            -v /tmp/keys:/etc/hermes-sshd-keys \
+            local/sshd-test -c '
+              chown root:root /etc/hermes-sshd-keys/* &&
+              chmod 400 /etc/hermes-sshd-keys/ssh_host_ed25519_key &&
+              chmod 444 /etc/hermes-sshd-keys/authorized_keys &&
+              exec /usr/sbin/sshd -D -e -f /etc/hermes-sshd/sshd_config'
+          sleep 3
+          docker logs sshd-test || true
+          SSH="ssh -i /tmp/keys/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+          $SSH hermes@127.0.0.1 'id -un; echo HERMES_HOME=$HERMES_HOME; command -v hermes; hermes --version | head -1'
+          echo "--- root must be refused ---"
+          if $SSH root@127.0.0.1 true 2>/dev/null; then echo "root login succeeded (BAD)"; exit 1; else echo "root refused (ok)"; fi
+          echo "--- password auth must be unavailable ---"
+          if ssh -p 2222 -o BatchMode=yes -o PreferredAuthentications=password -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null hermes@127.0.0.1 true 2>/dev/null; then echo "password login succeeded (BAD)"; exit 1; else echo "password refused (ok)"; fi
+          docker rm -f sshd-test >/dev/null 2>&1 || true
+
   build:
+    needs: validate-sshd
     runs-on: ubuntu-latest
     permissions:
       contents: read
