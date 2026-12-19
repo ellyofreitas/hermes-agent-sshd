@@ -12,7 +12,13 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -m 0755 -o root -g root /run/sshd \
+ && usermod -p "$(openssl passwd -6 "$(head -c 32 /dev/urandom | base64)")" hermes \
  && /usr/sbin/sshd -V 2>&1 | head -n 1
+# The base image ships `hermes` with a locked password (`!`). OpenSSH 10 refuses
+# public-key logins for locked accounts when UsePAM is off (the sshd_config sets
+# UsePAM no), so unlock it with an unguessable hash that nobody holds. Password
+# logins stay impossible: PasswordAuthentication/KbdInteractiveAuthentication no
+# and AuthenticationMethods publickey in the sshd_config.
 
 # The sidecar passes its own -f <sshd_config>; this is only the image default
 # so a bare `docker run` starts the daemon in the foreground.
