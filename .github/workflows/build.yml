@@ -19,11 +19,11 @@ jobs:
       - name: Start sshd with the production config and log in over SSH
         run: |
           set -euo pipefail
-          mkdir -p /tmp/keys /tmp/cfg
+          mkdir -p /tmp/keys /tmp/cfg /tmp/client
           ssh-keygen -q -t ed25519 -N "" -f /tmp/keys/host_key
-          ssh-keygen -q -t ed25519 -N "" -f /tmp/keys/client_key
+          ssh-keygen -q -t ed25519 -N "" -f /tmp/client/client_key
           cp /tmp/keys/host_key /tmp/keys/ssh_host_ed25519_key
-          cp /tmp/keys/client_key.pub /tmp/keys/authorized_keys
+          cp /tmp/client/client_key.pub /tmp/keys/authorized_keys
           cp sshd_config /tmp/cfg/sshd_config
           docker run -d --name sshd-test --rm -p 2222:2222 \
             --entrypoint /bin/bash \
@@ -39,14 +39,14 @@ jobs:
           echo "--- effective config (selected) ---"
           docker exec sshd-test /usr/sbin/sshd -T -f /etc/hermes-sshd/sshd_config | grep -E '^(port|authorizedkeysfile|allowusers|strictmodes|pubkeyacceptedalgorithms|authenticationmethods|permitrootlogin|passwordauthentication|usepam|setenv)' || true
           echo "--- key files ---"
-          docker exec sshd-test stat -c '%U %G %a %n' /etc/hermes-sshd-keys /etc/hermes-sshd-keys/* || true
+          docker exec sshd-test sh -c 'stat -c "%U %G %a %n" /etc/hermes-sshd-keys /etc/hermes-sshd-keys/*' || true
           echo "--- account state ---"
           docker exec sshd-test sh -c 'passwd -S hermes 2>&1 || true; grep -E "^hermes:" /etc/shadow 2>/dev/null | cut -d: -f1,2 || true'
-          SSH="ssh -i /tmp/keys/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+          SSH="ssh -i /tmp/client/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
           if ! $SSH hermes@127.0.0.1 'id -un; echo HERMES_HOME=$HERMES_HOME; command -v hermes; hermes --version | head -1'; then
             echo "--- sshd log ---"; docker logs sshd-test || true
             echo "--- client debug ---"
-            ssh -vvv -i /tmp/keys/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null hermes@127.0.0.1 true 2>&1 | grep -E 'Authentications that|Offering|Server accepts|denied|Permission|userauth' | tail -15 || true
+            ssh -vvv -i /tmp/client/client_key -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null hermes@127.0.0.1 true 2>&1 | grep -E 'Authentications that|Offering|Server accepts|denied|Permission|userauth' | tail -15 || true
             exit 1
           fi
           echo "--- root must be refused ---"
