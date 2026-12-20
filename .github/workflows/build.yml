@@ -22,8 +22,8 @@ jobs:
           set -euo pipefail
           docker run -d --name chroot-probe --rm --entrypoint /bin/sh \
             --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
-            --security-opt seccomp=default --security-opt no-new-privileges \
-            -u 0 local/sshd-test -c 'sleep 60'
+            --security-opt no-new-privileges \
+            -u 0 local/sshd-test -c 'sleep 120'
           docker exec chroot-probe sh -c 'install -d -o root -g root -m 0755 /run/sshd && chroot /run/sshd true && echo CHROOT_OK' || echo CHROOT_EPERM
           docker rm -f chroot-probe >/dev/null 2>&1 || true
 
